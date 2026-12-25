@@ -27,7 +27,7 @@ G.freshState = function freshState() {
   return {
     coins: 20, clamsOpened: 0, pity: 0, fishCaught: 0, coinsEarned: 0,
     pearls: { common: 0, pink: 0, gold: 0, bridge: 0 },
-    fish: {}, cottage: 0, lanterns: [], achievements: [],
+    fish: {}, cottage: 0, lanterns: [], achievements: [], landmarks: [],
     quests: { parcel: 0, herbs: 0, herbsGot: 0, fishing: 0 }, // 0 new,1 active,2 done
     rodUpgraded: false, seenIntro: false,
   };
@@ -107,6 +107,7 @@ G.ACHIEVEMENTS = {
   firstSale: '开张大吉', rich500: '小镇首富之路（累计赚500）', cottage3: '珍珠小屋主人',
   allQuests: '小镇热心肠', lanterns12: '点亮十二江灯', fish10: '江畔钓手（10条）',
   nightOwl: '夜游小镇', bridgeCross: '第一次过风雨桥', terraces: '登上梯田',
+  raftRide: '乘竹筏游牂牁江', landmarks6: '走遍六大地标',
 };
 G.unlock = function unlock(id) {
   if (G.state.achievements.includes(id)) return;
@@ -620,12 +621,205 @@ G.updateLanterns = function updateLanterns(t) {
   }
 };
 
+// ---------- bamboo raft route: the river as a vehicle ----------
+// Four ferry stops along the south bank. The raft sails the bend on its
+// own, pauses at each stop, and carries the player when boarded (E).
+// Pressing E mid-river beaches the player on the south shore.
+G.RAFT_STOPS = [
+  { name: '悬瀑渡口', x: -128 },
+  { name: '钓鱼码头', x: -2 },
+  { name: '风雨桥渡口', x: 50 },
+  { name: '云海塔渡口', x: 106 },
+];
+G.raftLaneZ = x => CT.riverCentreZ(x) + 7;
+G.buildRaftRoute = function buildRaftRoute(scene) {
+  const bamboo = new THREE.MeshLambertMaterial({ color: 0x9aa04e });
+  const bambooDark = new THREE.MeshLambertMaterial({ color: 0x6e7434 });
+  const wood = new THREE.MeshLambertMaterial({ color: 0x7c4a24 });
+  const g = new THREE.Group();
+  for (let i = -3; i <= 3; i++) { // lashed bamboo poles, bow tips kicked up
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 7.6, 7),
+      i % 2 ? bamboo : bambooDark);
+    pole.rotation.z = Math.PI / 2;
+    pole.position.set(0, 0.16, i * 0.42); pole.castShadow = true; g.add(pole);
+    const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.17, 1.5, 7), bamboo);
+    tip.rotation.z = Math.PI / 2 - 0.5;
+    tip.position.set(4.15, 0.5, i * 0.42); g.add(tip);
+  }
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.14, 2.5), wood);
+  deck.position.set(-0.3, 0.42, 0); deck.castShadow = true; g.add(deck);
+  for (const sx of [-1.9, 1.3]) for (const sz of [-1.05, 1.05]) { // shelter posts
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 2.1, 6), wood);
+    post.position.set(sx, 1.5, sz); g.add(post);
+  }
+  const canopy = new THREE.Mesh(new THREE.CylinderGeometry(1.55, 1.55, 3.9, 10, 1, true, 0, Math.PI),
+    new THREE.MeshLambertMaterial({ color: 0xc9a86a, side: THREE.DoubleSide }));
+  canopy.rotation.z = Math.PI / 2; canopy.rotation.y = Math.PI / 2;
+  canopy.position.set(-0.3, 2.5, 0); canopy.castShadow = true; g.add(canopy);
+  const bench = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.16, 0.55), wood);
+  bench.position.set(-0.5, 0.85, 0); g.add(bench);
+  for (let c = 0; c < 3; c++) { // cargo baskets of clams
+    const basket = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.32, 0.55, 9),
+      new THREE.MeshLambertMaterial({ color: 0xb08a4f }));
+    basket.position.set(2.2, 0.75, -0.8 + c * 0.8); basket.castShadow = true; g.add(basket);
+  }
+  const poleMan = CT.actors.makePerson({ jacket: 0x3c6e8c, scarf: 0xffc93c, basket: false });
+  poleMan.group.position.set(3.1, 0.42, 0.7); poleMan.group.rotation.y = Math.PI / 2;
+  poleMan.armR.rotation.x = -1.0; poleMan.armL.rotation.x = -0.55;
+  g.add(poleMan.group);
+  const pushPole = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 4.6, 6),
+    new THREE.MeshLambertMaterial({ color: 0x8a5a33 }));
+  pushPole.position.set(3.6, 0.9, 1.35); pushPole.rotation.x = 0.42; g.add(pushPole);
+  for (const lx of [3.7, -3.7]) {
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.9, 6), wood);
+    post.position.set(lx, 1.3, 0); g.add(post);
+    const lan = new THREE.Mesh(new THREE.SphereGeometry(0.26, 10, 8), CT.world.lanternMat);
+    lan.scale.y = 1.25; lan.position.set(lx, 2.45, 0); g.add(lan);
+  }
+  const sign = CT.textSprite('🛶 竹筏航线', { size: 50, scale: 0.72 });
+  sign.position.set(0, 4.1, 0); g.add(sign);
+  // foam wake trailing the stern
+  const wakeMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true,
+    opacity: 0, depthWrite: false, side: THREE.DoubleSide });
+  const wake = new THREE.Mesh(new THREE.PlaneGeometry(9, 2.6), wakeMat);
+  wake.rotation.x = -Math.PI / 2; wake.position.set(-7.6, -0.12, 0); g.add(wake);
+  scene.add(g);
+  G.raft = { group: g, wakeMat, x: G.RAFT_STOPS[1].x, dir: 1, stopIndex: 1,
+    mode: 'docked', timer: 7, riding: false, speed: 7.2, phase: 0 };
+  G.raft.group.position.set(G.raft.x, 0.05, G.raftLaneZ(G.raft.x));
+  // ferry-stop signs + boarding points on the beach
+  G.RAFT_STOPS.forEach((stop, i) => {
+    const z = CT.riverCentreZ(stop.x) + 16.5;
+    const gy = Math.max(CT.terrainHeight(stop.x, z), 0.2);
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 2.6, 6), wood);
+    post.position.set(stop.x, gy + 1.3, z); post.castShadow = true; scene.add(post);
+    const s = CT.textSprite('🛶 ' + stop.name, { size: 46, scale: 0.62 });
+    s.position.set(stop.x, gy + 3.15, z); scene.add(s);
+    const lan = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), CT.world.lanternMat);
+    lan.scale.y = 1.25; lan.position.set(stop.x + 0.55, gy + 2.2, z); scene.add(lan);
+    stop.beachZ = z;
+    G.addInteractable({
+      x: stop.x, z, r: 4.4,
+      label: '乘竹筏游江（下一站：' + G.RAFT_STOPS[G.nextRaftStop(i)].name + '）',
+      enabled: () => G.raft.mode === 'docked' && G.raft.stopIndex === i && !G.raft.riding,
+      action: () => G.boardRaft(),
+    });
+  });
+};
+G.nextRaftStop = function nextRaftStop(i) {
+  const r = G.raft;
+  const dir = r ? r.dir : 1;
+  let n = i + dir;
+  if (n < 0 || n >= G.RAFT_STOPS.length) n = i - dir;
+  return n;
+};
+G.boardRaft = function boardRaft() {
+  const r = G.raft;
+  if (!r || r.riding) return;
+  r.riding = true;
+  r.timer = Math.min(r.timer, 1.2); // cast off soon after boarding
+  G.unlock('raftRide');
+  G.toast('🛶 上筏啦！下一站「' + G.RAFT_STOPS[G.nextRaftStop(r.stopIndex)].name
+    + '」，随时按 E 下筏上岸', 3800);
+  if (CT.audio) CT.audio.splash();
+};
+G.disembarkRaft = function disembarkRaft() {
+  const r = G.raft;
+  if (!r || !r.riding) return false;
+  r.riding = false;
+  const x = CT.clamp(r.x, -220, 220);
+  const z = CT.riverCentreZ(x) + 18.5; // south beach
+  CT.player.pos.set(x, CT.groundHeight(x, z), z);
+  CT.player.heading = Math.PI;
+  G.toast('🏖️ 下筏上岸，竹筏继续它的航线', 2600);
+  if (CT.audio) CT.audio.splash();
+  return true;
+};
+// E while riding disembarks before any other interaction.
+G.raftPress = function raftPress() {
+  return !!(G.raft && G.raft.riding && G.disembarkRaft());
+};
+G.updateRaft = function updateRaft(dt, t) {
+  const r = G.raft;
+  if (!r) return;
+  if (r.mode === 'docked') {
+    r.timer -= dt;
+    if (r.timer <= 0) {
+      const next = G.nextRaftStop(r.stopIndex);
+      r.dir = next > r.stopIndex ? 1 : -1;
+      r.targetIndex = next;
+      r.mode = 'sailing';
+      if (r.riding) G.toast('🛶 开船咯，下一站「' + G.RAFT_STOPS[next].name + '」', 2800);
+    }
+  } else { // sailing toward the target stop along the river lane
+    const tx = G.RAFT_STOPS[r.targetIndex].x;
+    const step = r.speed * dt;
+    if (Math.abs(tx - r.x) <= step) {
+      r.x = tx; r.stopIndex = r.targetIndex; r.mode = 'docked'; r.timer = 8;
+      if (r.stopIndex === 0) r.dir = 1;
+      if (r.stopIndex === G.RAFT_STOPS.length - 1) r.dir = -1;
+      if (r.riding) G.toast('🛶 到站「' + G.RAFT_STOPS[r.stopIndex].name
+        + '」，按 E 下筏，或坐着继续游', 3600);
+    } else {
+      r.x += Math.sign(tx - r.x) * step;
+    }
+  }
+  const z = G.raftLaneZ(r.x);
+  const slope = (CT.riverCentreZ(r.x + 3) - CT.riverCentreZ(r.x - 3)) / 6;
+  r.group.position.set(r.x, 0.05 + Math.sin(t * 1.4 + r.phase) * 0.07, z);
+  const targetYaw = -Math.atan(slope) + (r.dir > 0 ? 0 : Math.PI);
+  let dy = targetYaw - r.group.rotation.y;
+  while (dy > Math.PI) dy -= Math.PI * 2;
+  while (dy < -Math.PI) dy += Math.PI * 2;
+  r.group.rotation.y += dy * Math.min(1, dt * 2.2);
+  r.group.rotation.z = Math.sin(t * 1.15) * 0.018;
+  r.wakeMat.opacity = CT.lerp(r.wakeMat.opacity, r.mode === 'sailing' ? 0.34 : 0, Math.min(1, dt * 2));
+  if (r.riding && CT.player) {
+    CT.player.pos.set(r.x - 1.7 * r.dir, 0.55, z + 0.78);
+    CT.player.heading = r.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
+    CT.player.speed = 0;
+  }
+};
+
+// ---------- six landmark check-ins ----------
+G.LANDMARKS = [
+  { id: 'market', name: '江畔集市', x: -10, d: 42, r: 17, coins: 20, blurb: '灯笼串下，珍珠收购摊开张啦' },
+  { id: 'bridge', name: '牂牁江风雨桥', x: 64, d: 6, r: 18, coins: 30, blurb: '长廊卧波，桥心亭听江' },
+  { id: 'pagoda', name: '云海塔', x: 122, d: 64, r: 19, coins: 40, blurb: '七层塔下，云海在脚边' },
+  { id: 'waterfall', name: '悬瀑', x: -148, d: -38, r: 20, coins: 40, blurb: '飞瀑入潭，水雾扑面' },
+  { id: 'terraces', name: '北岸梯田', x: -58, d: -88, r: 22, coins: 35, blurb: '金黄的台阶一直爬到山腰' },
+  { id: 'greatbridge', name: '花江大桥远眺', x: 152, d: 22, r: 20, coins: 45, blurb: '东边峡谷里，双塔大桥横跨云端' },
+];
+G.updateLandmarks = function updateLandmarks() {
+  if (!CT.player || G.raft && G.raft.riding) return;
+  const s = G.state;
+  if (!s.landmarks) s.landmarks = [];
+  for (const lm of G.LANDMARKS) {
+    if (s.landmarks.includes(lm.id)) continue;
+    const z = CT.riverCentreZ(lm.x) + lm.d;
+    if (CT.dist2d(CT.player.pos.x, CT.player.pos.z, lm.x, z) > lm.r) continue;
+    s.landmarks.push(lm.id);
+    s.coins += lm.coins; s.coinsEarned += lm.coins;
+    G.toast('⭐ 地标打卡「' + lm.name + '」 ' + s.landmarks.length + '/6 · '
+      + lm.blurb + ' · +' + lm.coins + ' 金币', 4200);
+    if (CT.audio) CT.audio.fanfare();
+    if (s.landmarks.length >= 6) {
+      G.unlock('landmarks6');
+      s.coins += 150; s.coinsEarned += 150;
+      setTimeout(() => G.toast('🏆 六大地标走遍！奖励 +150 金币', 4200), 900);
+    }
+    G.refreshHUD(); G.save();
+    break; // one check-in per frame keeps toasts readable
+  }
+};
+
 // Wire the fixed interactables (stall, cottage, dock, villagers).
 G.wireWorld = function wireWorld(scene) {
   const W = CT.world;
   G.buildClams(scene);
   G.buildHerbs(scene);
   G.buildLanterns(scene);
+  G.buildRaftRoute(scene);
   G.addInteractable({ x: W.stallPos.x, z: W.stallPos.z, r: 3.6, label: '摆摊卖珍珠和鱼', action: G.openStall });
   G.addInteractable({ x: W.cottagePos.x, z: W.cottagePos.z, r: 3.8, label: '查看我的小屋', action: G.openCottage });
   G.addInteractable({

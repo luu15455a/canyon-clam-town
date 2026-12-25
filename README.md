@@ -36,8 +36,15 @@ north-bank village and golden rice terraces.
   in the eastern haze. Boats drift the river; egrets circle overhead.
 - **Three villager quests**: deliver Granny's parcel across the bridge,
   gather glowing herbs on the terraces, earn the old fisher's rod.
-- **12 river lanterns** hidden at landmarks to light, **12 achievements**,
-  a labelled minimap with objective marker and guide beam, and a compass.
+- **Bamboo raft route**: a ferry raft sails the bend between four stops
+  (Waterfall Ferry → Fishing Dock → Bridge Ferry → Pagoda Ferry); board
+  with E when it docks, ride the river, hop off on the beach any time.
+- **6 landmark check-ins** (market, wind-and-rain bridge, Cloud-Sea
+  Pagoda, waterfall, terraces, Great Bridge viewpoint) with coin rewards.
+- **12 river lanterns** hidden at landmarks to light, **14 achievements**,
+  a labelled minimap with objective marker and guide beam, a compass, and
+  a full-screen world map (M) showing the raft route, landmarks, lanterns
+  and your current objective.
 - **Day/night cycle** (4 minutes): dusk gilds the terraces, then the town
   lights its lanterns, windows glow and fireflies come out.
 - Procedural WebAudio: river wash that follows you, birdsong by day,
@@ -46,7 +53,7 @@ north-bank village and golden rice terraces.
 ## Controls
 
 WASD move · Shift run · Space jump · drag mouse to orbit · wheel zoom ·
-E interact · M help/map notes.
+E interact / board & leave the raft · M world map · H help.
 
 ## Play
 

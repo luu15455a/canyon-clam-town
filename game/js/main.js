@@ -14,18 +14,18 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.outputEncoding = THREE.sRGBEncoding;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.06;
+renderer.toneMappingExposure = 1.12;
 renderer.domElement.className = 'webgl';
 $id('scene').appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-scene.fog = new THREE.Fog(0xcfe0c8, 215, 650);
+scene.fog = new THREE.Fog(0xcfe0c8, 260, 800);
 const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.1, 1400);
 
 // ---------- sky dome, sun, stars ----------
 const skyUniforms = {
   uSunDir: { value: new THREE.Vector3(0.4, 0.7, 0.3) },
-  uDayTop: { value: new THREE.Color(0x3d8fd1) }, uDayBot: { value: new THREE.Color(0xd8f0e8) },
+  uDayTop: { value: new THREE.Color(0x2b7fc4) }, uDayBot: { value: new THREE.Color(0xd8f0e8) },
   uDuskTop: { value: new THREE.Color(0x3a4a8c) }, uDuskBot: { value: new THREE.Color(0xff9a52) },
   uNightTop: { value: new THREE.Color(0x060d26) }, uNightBot: { value: new THREE.Color(0x14263e) },
   uDuskAmt: { value: 0 }, uNightAmt: { value: 0 },
@@ -61,7 +61,7 @@ sun.shadow.camera.top = 115; sun.shadow.camera.bottom = -115;
 sun.shadow.camera.near = 10; sun.shadow.camera.far = 420;
 sun.shadow.bias = -0.0006;
 scene.add(sun); scene.add(sun.target);
-const hemi = new THREE.HemisphereLight(0xcfe8ff, 0x5a6b35, 0.55);
+const hemi = new THREE.HemisphereLight(0xcfe8ff, 0x5a6b35, 0.62);
 scene.add(hemi);
 const marketGlow = new THREE.PointLight(0xffa050, 0, 90, 1.1);
 scene.add(marketGlow);
@@ -129,7 +129,8 @@ let started = false;
 window.addEventListener('keydown', e => {
   keys[e.code] = true;
   if (e.code === 'KeyE' && started) onInteractKey();
-  if (e.code === 'KeyM') {
+  if (e.code === 'KeyM') toggleWorldMap();
+  if (e.code === 'KeyH') {
     const p = $id('helpPanel');
     const open = p.style.display !== 'block';
     p.style.display = open ? 'block' : 'none';
@@ -154,6 +155,7 @@ window.addEventListener('resize', () => {
 });
 
 function onInteractKey() {
+  if (CT.game.raftPress()) return;
   if (CT.game.fishingPress()) return;
   if (CT.game.panelOpen) return;
   const it = CT.game.nearestInteractable(CT.player.pos);
@@ -235,11 +237,11 @@ function updateSky(dt) {
   sun.intensity = CT.lerp(1.42, 0.2, night) * (0.55 + 0.45 * CT.clamp(elev * 2.4, 0, 1));
   sun.color.setHSL(0.1 - dusk * 0.045, 0.55 * dusk + 0.12, CT.lerp(0.92, 0.62, dusk));
   if (night > 0.6) sun.color.set(0x9db8e8);
-  hemi.intensity = CT.lerp(0.55, 0.24, night);
+  hemi.intensity = CT.lerp(0.62, 0.24, night);
   hemi.color.setHSL(0.58, 0.5, CT.lerp(0.82, 0.3, night));
   scene.fog.color.copy(fogDay).lerp(fogDusk, dusk * 0.8).lerp(fogNight, night);
-  scene.fog.near = CT.lerp(215, 85, night);
-  scene.fog.far = CT.lerp(650, 340, night);
+  scene.fog.near = CT.lerp(260, 85, night);
+  scene.fog.far = CT.lerp(800, 340, night);
   CT.world.lanternMat.emissiveIntensity = 0.22 + night * 1.5;
   CT.world.windowMat.emissiveIntensity = 0.1 + night * 1.25;
   marketGlow.intensity = night * 1.5;
@@ -357,6 +359,84 @@ function drawMinimap(t) {
   c.fillText('北', 168, 24);
 }
 
+// ---------- full-screen world map (M) ----------
+function drawWorldMap() {
+  const cv = $id('worldMap'), c = cv.getContext('2d');
+  const S = 840 / 520;
+  const X = x => 420 + x * S, Y = z => 420 + z * S;
+  c.clearRect(0, 0, 840, 840);
+  c.drawImage(mapBg, 0, 0, 840, 840); // same painted base as the minimap
+  // raft route: dashed line along the river lane through the four stops
+  c.strokeStyle = '#ffd98c'; c.lineWidth = 5; c.setLineDash([16, 12]); c.lineCap = 'round';
+  c.beginPath();
+  const stops = CT.game.RAFT_STOPS;
+  for (let x = stops[0].x; x <= stops[stops.length - 1].x; x += 6) {
+    const px = X(x), py = Y(CT.game.raftLaneZ(x));
+    if (x === stops[0].x) c.moveTo(px, py); else c.lineTo(px, py);
+  }
+  c.stroke(); c.setLineDash([]);
+  c.font = '700 25px "PingFang SC","Microsoft YaHei",sans-serif';
+  c.textAlign = 'center';
+  const tag = (txt, x, z, color) => {
+    const w = c.measureText(txt).width + 18;
+    c.fillStyle = 'rgba(6,26,32,0.78)';
+    c.beginPath(); c.roundRect(X(x) - w / 2, Y(z) - 19, w, 36, 12); c.fill();
+    c.fillStyle = color || '#ffe9b0'; c.fillText(txt, X(x), Y(z) + 8);
+  };
+  stops.forEach((stop, i) => {
+    c.fillStyle = '#ffc93c'; c.strokeStyle = '#7a4a00'; c.lineWidth = 3;
+    c.beginPath(); c.arc(X(stop.x), Y(CT.game.raftLaneZ(stop.x)), 11, 0, 6.29); c.fill(); c.stroke();
+    tag('🛶' + stop.name, stop.x + (i === 1 ? -26 : 0), CT.riverCentreZ(stop.x) + (i % 2 ? 60 : 32));
+  });
+  // landmark check-ins: gold star once visited, hollow before
+  c.font = '30px sans-serif';
+  for (const lm of CT.game.LANDMARKS) {
+    const z = CT.riverCentreZ(lm.x) + lm.d;
+    const done = (CT.game.state.landmarks || []).includes(lm.id);
+    c.fillStyle = done ? '#ffd93c' : 'rgba(255,255,255,0.55)';
+    c.fillText(done ? '★' : '☆', X(lm.x), Y(z) + 10);
+  }
+  // unlit river lanterns
+  c.fillStyle = '#ffb84d';
+  CT.game.LANTERN_SPOTS.forEach(([name, x, d], i) => {
+    if (CT.game.state.lanterns.includes(i)) return;
+    c.beginPath(); c.arc(X(x), Y(CT.riverCentreZ(x) + d), 6, 0, 6.29); c.fill();
+  });
+  // objective ring
+  const obj = CT.game.currentObjective();
+  if (obj.target) {
+    c.strokeStyle = '#ffc93c'; c.lineWidth = 5;
+    c.beginPath(); c.arc(X(obj.target.x), Y(obj.target.z), 20, 0, 6.29); c.stroke();
+    c.fillStyle = '#ffc93c';
+    c.beginPath(); c.arc(X(obj.target.x), Y(obj.target.z), 7, 0, 6.29); c.fill();
+  }
+  // raft marker
+  if (CT.game.raft) {
+    c.font = '34px sans-serif';
+    c.fillText('🛶', X(CT.game.raft.x), Y(CT.game.raftLaneZ(CT.game.raft.x)) - 16);
+  }
+  // player arrow
+  const px = X(CT.player.pos.x), py = Y(CT.player.pos.z);
+  c.save(); c.translate(px, py);
+  c.rotate(Math.atan2(Math.sin(CT.player.heading), -Math.cos(CT.player.heading)) + Math.PI);
+  c.fillStyle = '#ffffff'; c.strokeStyle = '#b25a1e'; c.lineWidth = 3.5;
+  c.beginPath(); c.moveTo(0, -20); c.lineTo(13, 14); c.lineTo(0, 7); c.lineTo(-13, 14); c.closePath();
+  c.fill(); c.stroke(); c.restore();
+  c.fillStyle = '#ffe9b0'; c.font = '900 30px sans-serif';
+  c.fillText('北', 420, 42);
+  tag('地标 ' + (CT.game.state.landmarks || []).length + '/6 · 江灯 '
+    + CT.game.state.lanterns.length + '/12', 0, 238, '#bfe8dd');
+}
+function toggleWorldMap(force) {
+  const p = $id('worldMapPanel');
+  const open = force !== undefined ? force : p.style.display !== 'block';
+  if (open) drawWorldMap();
+  p.style.display = open ? 'block' : 'none';
+  CT.game.panelOpen = open;
+  return open;
+}
+$id('worldMapClose').onclick = () => toggleWorldMap(false);
+
 // compass strip
 (function buildCompass() {
   const strip = $id('compassStrip');
@@ -376,6 +456,19 @@ function updateCompass() {
 // ---------- player movement ----------
 function updatePlayer(dt, t) {
   const p = CT.player;
+  if (CT.game.raft && CT.game.raft.riding) { // the raft carries the player
+    p.person.group.position.copy(p.pos);
+    let dh = p.heading - p.person.group.rotation.y;
+    while (dh > Math.PI) dh -= Math.PI * 2;
+    while (dh < -Math.PI) dh += Math.PI * 2;
+    p.person.group.rotation.y += dh * Math.min(1, dt * 6);
+    CT.actors.animateWalk(p.person, 0, dt, t);
+    const prompt = $id('prompt');
+    $id('promptText').textContent = CT.game.raft.mode === 'sailing'
+      ? '下筏上岸（竹筏航行中）' : '下筏上岸';
+    prompt.style.opacity = started ? 1 : 0;
+    return;
+  }
   let mx = 0, mz = 0;
   if (started && !CT.game.panelOpen && CT.game.fishing.stage === 'idle') {
     if (keys.KeyW || keys.ArrowUp) mz += 1;
@@ -513,32 +606,44 @@ function stageShot(name) {
     camera.lookAt(x, p.pos.y + 2.6, z);
   };
   if (name === 'cover') {
-    dayT = 0.324; // golden morning, long warm shadows
+    dayT = 0.305; // golden morning: river leads east to bridge + pagoda
     started = true; $id('title').style.display = 'none';
-    place(-6, 22, 0.75, -0.78, 0.3, 19);
+    place(-20, 15, 1.35, -Math.PI / 2 + 0.16, 0.2, 19);
     CT.game.state.pearls = { common: 3, pink: 2, gold: 1, bridge: 0 };
     CT.game.state.coins = 186; CT.game.state.clamsOpened = 7; CT.game.state.pity = 4;
-  } else if (name === 'market') {
-    dayT = 0.42;
+    CT.game.state.landmarks = ['market'];
+  } else if (name === 'raft') {
+    dayT = 0.37; // mid-morning sail toward the wind-and-rain bridge
     started = true; $id('title').style.display = 'none';
-    place(-15.5, 34.5, Math.PI, Math.PI - 0.5, 0.26, 12.5);
-    CT.game.state.pearls = { common: 4, pink: 3, gold: 2, bridge: 1 };
-    CT.game.state.fish = { '江鲤鱼': 2, '金鳞鲤': 1 };
-    CT.game.state.coins = 240; CT.game.state.clamsOpened = 11;
-    CT.game.market.mult = { common: 1.12, pink: 0.88, gold: 1.24, bridge: 1.38, '江鲤鱼': 1.18, '金鳞鲤': 0.82 };
-    CT.game.openStall();
+    const r = CT.game.raft;
+    r.x = 34; r.dir = 1; r.mode = 'sailing'; r.targetIndex = 2; r.riding = true;
+    r.group.position.set(r.x, 0.05, CT.game.raftLaneZ(r.x));
+    CT.game.updateRaft(0.01, 1);
+    p.heading = Math.PI / 2;
+    camYaw = -2.35; camPitch = 0.3; camDist = 18;
+    camera.position.set(p.pos.x + Math.sin(camYaw) * Math.cos(camPitch) * camDist,
+      p.pos.y + 2.6 + Math.sin(camPitch) * camDist,
+      p.pos.z - Math.cos(camYaw) * Math.cos(camPitch) * camDist);
+    camera.lookAt(p.pos.x + 6, p.pos.y + 2.2, p.pos.z - 4);
+    CT.game.state.coins = 264; CT.game.state.clamsOpened = 12;
+    CT.game.state.pearls = { common: 2, pink: 1, gold: 1, bridge: 0 };
+    CT.game.state.landmarks = ['market', 'bridge'];
+    CT.game.toast('🛶 竹筏航线：钓鱼码头 → 风雨桥渡口 → 云海塔渡口', 60000);
+  } else if (name === 'map') {
+    dayT = 0.44;
+    started = true; $id('title').style.display = 'none';
+    place(-14, 36, Math.PI, Math.PI - 0.4, 0.3, 14);
+    CT.game.state.coins = 388; CT.game.state.clamsOpened = 17;
+    CT.game.state.quests.parcel = 1;
+    CT.game.state.landmarks = ['market', 'bridge', 'terraces'];
+    CT.game.state.lanterns = [0, 2, 5, 7];
+    toggleWorldMap(true);
   } else if (name === 'night') {
     dayT = 0.83; // lantern-lit night
     started = true; $id('title').style.display = 'none';
     place(-21, 40, Math.PI / 2, -Math.PI / 2 + 0.18, 0.2, 16);
     CT.game.state.coins = 512; CT.game.state.clamsOpened = 23;
     CT.game.state.cottage = 2; CT.world.setCottageTier(2);
-  } else if (name === 'bridge') {
-    dayT = 0.71; // dusk over the terraces
-    started = true; $id('title').style.display = 'none';
-    place(64, 14, Math.PI, Math.PI - 0.6, 0.36, 31);
-    CT.game.state.coins = 388; CT.game.state.clamsOpened = 17;
-    CT.game.state.quests.parcel = 1;
   }
   CT.game.refreshHUD();
 }
@@ -559,6 +664,8 @@ function frame(nowMs) {
   CT.actors.updateWildlife(dt, t, night);
   CT.game.updateClams(t);
   CT.game.updateLanterns(t);
+  CT.game.updateRaft(SHOT ? dt * 0.35 : dt, t);
+  if (started && !SHOT) CT.game.updateLandmarks();
   CT.game.updateFishing(dt);
   CT.game.updateMarket(SHOT ? 0 : dt, night);
   updatePlayer(dt, t);
@@ -580,4 +687,4 @@ CT.game.refreshHUD();
 requestAnimationFrame(frame);
 
 // exposed for smoke tests
-window.CANYON = { CT, scene, camera, startGame, stageShot };
+window.CANYON = { CT, scene, camera, startGame, stageShot, toggleWorldMap };

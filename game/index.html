@@ -131,6 +131,12 @@
   @keyframes burstOut { 0%{opacity:1;transform:scale(.35) rotate(0deg)} 100%{opacity:0;transform:scale(1.5) rotate(38deg)} }
   .burst i { position:absolute; left:50%; top:50%; width:5px; height:26px; margin:-13px 0 0 -2px;
     background:linear-gradient(180deg,#ffe9b0,transparent); border-radius:3px; transform-origin:50% 50%; }
+  /* full-screen world map */
+  #worldMapPanel { min-width:0; width:min(92vw,580px); max-width:580px; padding:16px 20px 14px; }
+  #worldMapPanel h2 { margin-bottom:4px; }
+  #worldMap { display:block; width:100%; height:auto; border-radius:14px;
+    border:2px solid rgba(255,214,140,.45); background:#123c3a; }
+  #worldMapPanel .map-foot { text-align:center; color:#bfe8dd; font-size:14px; margin-top:8px; }
   #vignette { position:fixed; inset:0; z-index:5; pointer-events:none;
     background:radial-gradient(ellipse at center,transparent 62%,rgba(4,20,26,.38) 100%); }
 </style>
@@ -159,7 +165,8 @@
 <div class="hud" id="fishMeter"><span id="fishLabel">🐟 鱼上钩了！在绿色区按 E 收竿</span>
   <div id="fishTrack"><div id="fishZone"></div><div id="fishNeedle"></div></div></div>
 <div class="hud" id="hint"><b>WASD</b> 移动 · <b>Shift</b> 奔跑 · <b>空格</b> 跳<br>
-  <b>拖动鼠标</b> 转视角 · <b>滚轮</b> 缩放 · <b>E</b> 互动 · <b>M</b> 地图说明</div>
+  <b>拖动鼠标</b> 转视角 · <b>滚轮</b> 缩放 · <b>E</b> 互动<br>
+  <b>M</b> 世界地图 · <b>H</b> 玩法说明 · 渡口乘竹筏游江</div>
 <button class="hud" id="muteBtn">🔊 声音开</button>
 
 <div class="panel" id="pearlPanel">
@@ -195,10 +202,19 @@
     🦪 江滩捡蚌开珍珠：普通10 · 粉30 · 金80 · 花江大桥限定300 金币（行情涨跌），6颗保底金珠<br>
     🎣 码头钓鱼 · 🏮 集市摆摊卖货 · 🏡 赚钱升级小屋（3级）<br>
     🌉 过桥去对岸村落和梯田 · 帮村民做3个任务 · 收集12盏江灯<br>
+    🛶 竹筏航线：悬瀑渡口 ↔ 钓鱼码头 ↔ 风雨桥渡口 ↔ 云海塔渡口，靠岸时按 E 上筏，随时按 E 下筏上岸<br>
+    ⭐ 6处地标打卡（集市/风雨桥/云海塔/悬瀑/梯田/花江大桥远眺），首次到达有奖励<br>
     🌙 昼夜循环：夜里小镇亮灯、萤火虫出没，限定珠概率翻倍<br>
-    ⌨️ WASD移动 Shift奔跑 空格跳 鼠标拖动视角 E互动
+    ⌨️ WASD移动 Shift奔跑 空格跳 鼠标拖动视角 E互动 M世界地图
   </div>
   <div class="btns"><button class="btn" id="helpClose">出发！</button></div>
+</div>
+
+<div class="panel" id="worldMapPanel">
+  <h2>🗺️ 牂牁江 · 世界地图</h2>
+  <canvas id="worldMap" width="840" height="840"></canvas>
+  <div class="map-foot">虚线 = 竹筏航线 · ⭐ 地标打卡 · 🏮 未点亮江灯 · 金圈 = 当前目标 · 按 M 关闭</div>
+  <div class="btns"><button class="btn" id="worldMapClose">回到小镇</button></div>
 </div>
 
 <div id="title">
